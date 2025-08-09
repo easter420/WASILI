@@ -1,0 +1,103 @@
+{
+  "info": {
+    "name": "WASILI API - Postman",
+    "_postman_id": "wasili-collection",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Request OTP",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"phone\": \"+254700000001\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/users/otp/request/"
+        }
+      }
+    },
+    {
+      "name": "Verify OTP (gets tokens)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"phone\": \"+254700000001\",\n  \"code\": \"<PASTE_CODE_FROM_CONSOLE>\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/users/otp/verify/"
+        }
+      }
+    },
+    {
+      "name": "Obtain Token",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"password\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/users/token/"
+        }
+      }
+    },
+    {
+      "name": "Create Trip",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"pickup\": {\n    \"lat\": -1.2921,\n    \"lng\": 36.8219\n  },\n  \"destination\": {\n    \"lat\": -1.295,\n    \"lng\": 36.822\n  }\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/rides/"
+        }
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "example_phone",
+      "value": "+254700000001"
+    }
+  ]
+}

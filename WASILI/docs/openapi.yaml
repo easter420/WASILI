@@ -1,0 +1,16 @@
+openapi: 3.0.3
+info:
+  title: WASILI API
+  version: 1.0.0
+servers:
+  - url: http://localhost:8000/api/v1
+paths:
+  /auth/token/:
+    post:
+      summary: Obtain JWT token pair
+  /users/:
+    get:
+      summary: List users (requires auth)
+  /trips/:
+    post:
+      summary: Create trip

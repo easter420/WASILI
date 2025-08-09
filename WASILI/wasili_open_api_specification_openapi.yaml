@@ -1,0 +1,553 @@
+openapi: 3.0.3
+info:
+  title: WASILI API
+  version: 1.0.0
+  description: |
+    OpenAPI 3.0 specification for WASILI — an online taxi booking platform.
+    This spec covers auth (OTP + JWT), rider endpoints, driver endpoints, payments,
+    admin endpoints, and webhook callbacks. Real-time WebSocket flows are described
+    in operation descriptions (WebSockets are not directly modelled by OpenAPI).
+servers:
+  - url: https://api.wasili.example.com/v1
+    description: Production server
+  - url: http://localhost:8080/v1
+    description: Local development
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+    OTPRequest:
+      type: object
+      required: [phone]
+      properties:
+        phone:
+          type: string
+          example: "+254712345678"
+        via:
+          type: string
+          description: "delivery method e.g. sms, whatsapp"
+          example: sms
+    OTPVerify:
+      type: object
+      required: [phone, code]
+      properties:
+        phone:
+          type: string
+        code:
+          type: string
+    AuthResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_in:
+          type: integer
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        rating:
+          type: number
+          format: float
+    DriverProfile:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          properties:
+            license_number:
+              type: string
+            vehicle_id:
+              type: string
+            status:
+              type: string
+              enum: [pending, active, suspended]
+    TripRequest:
+      type: object
+      required: [pickup, destination, payment_method]
+      properties:
+        pickup:
+          $ref: '#/components/schemas/Location'
+        destination:
+          $ref: '#/components/schemas/Location'
+        payment_method:
+          type: string
+          enum: [mpesa, card, cash]
+        vehicle_type:
+          type: string
+          example: sedan
+        promo_code:
+          type: string
+    Location:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+          format: float
+        lng:
+          type: number
+          format: float
+        address:
+          type: string
+    Trip:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        rider_id:
+          type: string
+        driver_id:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [requested, offered, accepted, enroute_to_pickup, on_trip, completed, cancelled]
+        pickup:
+          $ref: '#/components/schemas/Location'
+        destination:
+          $ref: '#/components/schemas/Location'
+        fare_estimate:
+          type: number
+        fare_final:
+          type: number
+        distance_meters:
+          type: integer
+        duration_seconds:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    NearbyDriversResponse:
+      type: object
+      properties:
+        drivers:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              location:
+                $ref: '#/components/schemas/Location'
+              eta_seconds:
+                type: integer
+              vehicle_type:
+                type: string
+    DriverAvailability:
+      type: object
+      required: [available]
+      properties:
+        available:
+          type: boolean
+        current_location:
+          $ref: '#/components/schemas/Location'
+    PaymentInitiateRequest:
+      type: object
+      required: [trip_id, method]
+      properties:
+        trip_id:
+          type: string
+        method:
+          type: string
+          enum: [mpesa, card]
+        amount:
+          type: number
+    PaymentWebhook:
+      type: object
+      properties:
+        provider:
+          type: string
+        provider_txn_id:
+          type: string
+        status:
+          type: string
+        amount:
+          type: number
+        metadata:
+          type: object
+paths:
+  /auth/otp/request:
+    post:
+      summary: Request an OTP to be sent to the user's phone
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OTPRequest'
+      responses:
+        '200':
+          description: OTP sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/otp/verify:
+    post:
+      summary: Verify OTP and issue JWT tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OTPVerify'
+      responses:
+        '200':
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      summary: Login with email/password (optional)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+  /auth/refresh:
+    post:
+      summary: Refresh JWT using refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        '200':
+          description: Tokens refreshed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+  /rider/nearby-drivers:
+    get:
+      summary: Get nearby available drivers
+      parameters:
+        - in: query
+          name: lat
+          schema:
+            type: number
+            format: float
+          required: true
+        - in: query
+          name: lng
+          schema:
+            type: number
+            format: float
+          required: true
+        - in: query
+          name: radius
+          schema:
+            type: integer
+            default: 3000
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Nearby drivers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NearbyDriversResponse'
+        '401':
+          description: Unauthorized
+  /trips:
+    post:
+      summary: Rider requests a new trip
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TripRequest'
+      responses:
+        '201':
+          description: Trip created and matching started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trip'
+    get:
+      summary: List rider's trips (history)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Trip list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trips:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Trip'
+  /trips/{trip_id}:
+    get:
+      summary: Get trip details
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: trip_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Trip details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trip'
+        '404':
+          description: Trip not found
+    post:
+      summary: Update trip action (cancel, rate)
+      description: Use action field to perform operations like cancel or rate.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: trip_id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action:
+                  type: string
+                  enum: [cancel, rate]
+                rating:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                comment:
+                  type: string
+      responses:
+        '200':
+          description: Action processed
+  /driver/availability:
+    post:
+      summary: Driver sets availability (online/offline)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DriverAvailability'
+      responses:
+        '200':
+          description: Availability updated
+  /driver/trips/{trip_id}/accept:
+    post:
+      summary: Driver accepts a trip offer
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: trip_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Trip accepted
+        '409':
+          description: Trip already accepted or no longer available
+  /driver/location:
+    post:
+      summary: Driver sends periodic location updates
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lat, lng]
+              properties:
+                lat:
+                  type: number
+                lng:
+                  type: number
+                heading:
+                  type: number
+                speed:
+                  type: number
+                accuracy:
+                  type: number
+                timestamp:
+                  type: string
+                  format: date-time
+      responses:
+        '200':
+          description: Location received
+  /payments/initiate:
+    post:
+      summary: Initiate payment for a trip (MPESA / Card)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentInitiateRequest'
+      responses:
+        '200':
+          description: Payment initiated (returns provider instructions)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  provider:
+                    type: string
+                  provider_payload:
+                    type: object
+        '400':
+          description: Invalid payment request
+  /payments/webhook:
+    post:
+      summary: Webhook endpoint for payment providers to notify status changes
+      description: This endpoint must be reachable by payment providers (e.g., MPESA, Stripe)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentWebhook'
+      responses:
+        '200':
+          description: Webhook accepted
+  /admin/drivers:
+    get:
+      summary: Admin list drivers
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [pending, active, suspended]
+      responses:
+        '200':
+          description: Driver list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  drivers:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DriverProfile'
+  /admin/drivers/{driver_id}/verify:
+    post:
+      summary: Verify driver documents and activate driver
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: driver_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Driver verified and activated
+        '404':
+          description: Driver not found
+security:
+  - bearerAuth: []
+
+externalDocs:
+  description: "WebSocket & real-time flows"
+  url: "https://docs.wasili.example.com/realtime"
+
+x-notes: |
+  - For real-time communication (driver trip offers, location streaming), use a WebSocket
+    server (e.g., Socket.IO or native WS). Typical topics: driver:{driverId}, rider:{riderId}.
+  - For geospatial queries (nearby drivers) use Redis GEO or PostGIS.
+  - This spec is intended as a starting point; expand with more granular admin, billing,
+    and driver onboarding endpoints as you implement the platform.
